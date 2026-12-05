@@ -1,14 +1,14 @@
 import React from 'react';
 
-interface SocialIconProps extends React.SVGProps<SVGSVGElement> {
-  size?: number | string;
+interface IconProps extends React.SVGProps<SVGSVGElement> {
+  size?: number;
 }
 
-export const GithubIcon: React.FC<SocialIconProps> = ({ size, ...props }) => (
+export const GithubGlyph: React.FC<IconProps> = ({ size = 16, ...props }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
-    width={size ?? 24}
-    height={size ?? 24}
+    width={size}
+    height={size}
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
@@ -22,11 +22,11 @@ export const GithubIcon: React.FC<SocialIconProps> = ({ size, ...props }) => (
   </svg>
 );
 
-export const LinkedinIcon: React.FC<SocialIconProps> = ({ size, ...props }) => (
+export const LinkedinGlyph: React.FC<IconProps> = ({ size = 16, ...props }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
-    width={size ?? 24}
-    height={size ?? 24}
+    width={size}
+    height={size}
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
