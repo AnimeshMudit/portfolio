@@ -41,14 +41,20 @@ const TABLE = { x: 1310, y: 640 };
 /** The face of the station's departure board, and its lamps */
 const FACE = { x: 1303, y: 423, width: 462, height: 288 };
 const STATION_LAMPS = [[982, 234, 140], [1783, 236, 130], [713, 498, 62], [609, 551, 36]];
-/** Arrival: off the train and along the platform towards the sunrise */
-const ALIGHT = { x: 1385, y: 892 };
-const ONWARD = { x: 790, y: 735 };
-const SUNRISE = { x: 590, y: 540, horizon: 560 };
-/** Metres the train runs: pulling out, drawing in from behind the camera, and backing out at dawn */
+/** The goodbye: the walk away down the station platform, and where the sun comes up */
+/**
+ * Getting off, the entrance in reverse: out of the light of the nearest open door, down onto the
+ * platform, then across to where the walk turns away
+ */
+const EXIT = { x: 1895, y: 850 };
+const STEP_DOWN = { x: 1780, y: 935 };
+const PLATFORM = { x: 900, y: 872 };
+/** Where the platform and rails meet in the distance */
+const VANISH = { x: 575 };
+const SUNRISE = { x: 560, y: 570, horizon: 600 };
+/** Metres the train runs: pulling out, and drawing in from behind the camera */
 const DEPART = 80;
 const ARRIVE = 172;
-const RETURN = 190;
 /** However hard you scroll, the train never goes faster than this (metres a second) */
 const TOP_SPEED = 42;
 
@@ -74,8 +80,8 @@ const soft = (inner: string) => {
 
 export async function createTrainScene(canvas: HTMLCanvasElement): Promise<TrainScene> {
   const loader = new THREE.TextureLoader();
-  const [platform, student, compartment, sheet, station, carriageNight, stationFront, dawn, carriageDawn, dawnFront] = await Promise.all(
-    ['/train/platform.webp', '/train/student.webp', '/train/compartment.webp', '/train/walk.webp', '/train/station-empty.webp', '/train/carriage-night.webp', '/train/station-front.webp', '/train/dawn-empty.webp', '/train/carriage-dawn.webp', '/train/dawn-front.webp'].map(url => loader.loadAsync(url))
+  const [platform, student, compartment, sheet, station, carriageNight, stationFront] = await Promise.all(
+    ['/train/platform.webp', '/train/student.webp', '/train/compartment.webp', '/train/walk.webp', '/train/station-empty.webp', '/train/carriage-night.webp', '/train/station-front.webp'].map(url => loader.loadAsync(url))
   );
 
   const renderer = new THREE.WebGLRenderer({ canvas });
@@ -221,70 +227,55 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
   const dusk = place(WIDTH * 2, HEIGHT * 2, WIDTH / 2, HEIGHT / 2, { color: 0x0d0a0c }, 4);
   haltFront.add(...halt.children.filter(child => child !== haltBack));
 
-  // ---- journey's end: sunrise ----
-  const morning = new THREE.Scene();
-  const put = (w: number, h: number, x: number, y: number, options: THREE.MeshBasicMaterialParameters, order: number) => {
-    const material = basic(options);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
-    mesh.position.set(x, Y(y), 0);
-    mesh.renderOrder = order;
-    morning.add(mesh);
-    return { mesh, material };
-  };
-  /** The sunrise painting, relit: it starts as night and the light spreads out from the horizon */
-  const skyMaterial = new THREE.ShaderMaterial({
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    uniforms: {
-      map: { value: dawn },
-      rise: { value: 0 },
-      opacity: { value: 0 },
-      sun: { value: new THREE.Vector2(SUNRISE.x / WIDTH, 1 - SUNRISE.y / HEIGHT) },
-    },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `
-      uniform sampler2D map;
-      uniform float rise;
-      uniform float opacity;
-      uniform vec2 sun;
-      varying vec2 vUv;
-      void main() {
-        vec3 day = texture2D(map, vUv).rgb;
-        vec3 night = vec3(0.11, 0.16, 0.31) * (0.3 + dot(day, vec3(0.3, 0.59, 0.11)) * 1.1);
-        float reach = length((vUv - sun) * vec2(1.78, 2.2));
-        float lit = clamp(rise * 2.6 - reach * 0.55, 0.0, 1.0);
-        vec3 blush = day * vec3(0.92, 0.62, 0.64);
-        vec3 colour = lit < 0.6 ? mix(night, blush, lit / 0.6) : mix(blush, day, (lit - 0.6) / 0.4);
-        // the last stars, in the upper sky
-        vec2 cell = floor(vUv * vec2(150.0, 85.0));
-        float chance = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-        float dot_ = 1.0 - smoothstep(0.04, 0.16, length(fract(vUv * vec2(150.0, 85.0)) - 0.5));
-        colour += step(0.985, chance) * dot_ * smoothstep(0.66, 0.85, vUv.y) * (1.0 - smoothstep(0.0, 0.45, rise)) * 0.7;
-        gl_FragColor = vec4(colour, opacity);
-      }`,
-  });
-  const skyMesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, HEIGHT), skyMaterial);
-  skyMesh.position.set(WIDTH / 2, HEIGHT / 2, 0);
-  morning.add(skyMesh);
-  const sun = put(760, 760, SUNRISE.x, SUNRISE.y, { map: warm, blending: THREE.AdditiveBlending, opacity: 0 }, 1);
-  // The walking frames, mirrored so the student heads towards the light
-  const arriving = [1, -0.8].map(mirror => {
-    const figure = put(SHEET.width * SIZE, SHEET.height * SIZE, 0, 0, { map: sheet, color: 0xf2ddd0, side: THREE.DoubleSide }, 3);
+  // ---- journey's end: the sun comes up on this same platform, and the student walks away ----
+  const uniforms = { rise: { value: 0 }, sun: { value: new THREE.Vector2(SUNRISE.x / WIDTH, 1 - SUNRISE.y / HEIGHT) } };
+  /** The painting itself, relit: untouched at night, warming outwards from the horizon */
+  const relit = (map: THREE.Texture, sky: number) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { ...uniforms, map: { value: map }, sky: { value: sky } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `
+        uniform sampler2D map;
+        uniform float rise;
+        uniform float sky;
+        uniform vec2 sun;
+        varying vec2 vUv;
+        void main() {
+          vec4 paint = texture2D(map, vUv);
+          float lum = dot(paint.rgb, vec3(0.3, 0.59, 0.11));
+          vec2 away = (vUv - sun) * vec2(1.78, 1.0);
+          float lit = smoothstep(0.0, 1.0, clamp(rise * 2.0 - length(away) * 0.6, 0.0, 1.0));
+          vec3 day = pow(paint.rgb, vec3(0.82)) * vec3(1.42, 1.18, 0.98) + vec3(0.05, 0.02, 0.0);
+          // open sky: above the horizon and paler than the trees and timber
+          float open = sky * smoothstep(sun.y - 0.03, sun.y + 0.08, vUv.y) * smoothstep(0.2, 0.36, lum);
+          float height = clamp((vUv.y - sun.y) / (1.0 - sun.y), 0.0, 1.0);
+          vec3 heaven = mix(vec3(1.0, 0.76, 0.46), vec3(0.95, 0.64, 0.6), smoothstep(0.0, 0.4, height));
+          heaven = mix(heaven, vec3(0.6, 0.71, 0.9), smoothstep(0.35, 0.95, height));
+          day = mix(day, heaven * (0.62 + lum * 0.95), open);
+          vec3 colour = mix(paint.rgb, day, lit);
+          float near = dot(away, away);
+          float behind = smoothstep(0.2, 0.36, lum) * sky;
+          colour += rise * behind * (vec3(1.0, 0.72, 0.36) * exp(-near * 26.0) * 0.55 + vec3(1.0, 0.93, 0.75) * exp(-near * 700.0));
+          gl_FragColor = vec4(colour, paint.a);
+        }`,
+    });
+  for (const [mesh, map, sky] of [[haltBack, station, 1], [haltFront.children[0], stationFront, 0]] as const) {
+    const painted = mesh as THREE.Mesh<THREE.PlaneGeometry, THREE.Material>;
+    painted.material.dispose();
+    painted.material = relit(map, sky);
+  }
+  const doorLight = place(620, 620, EXIT.x, EXIT.y - 190, { map: warm, blending: THREE.AdditiveBlending, opacity: 0 }, 0.7);
+  haltFront.add(doorLight.mesh);
+  // The walking frames, mirrored so the student heads away towards the light
+  const leaving = [1, -0.8].map(mirror => {
+    const figure = place(SHEET.width * SIZE, SHEET.height * SIZE, 0, 0, { map: sheet, color: 0xc9cce0, side: THREE.DoubleSide }, 0.75);
     figure.mesh.geometry.translate(0, (SHEET.height / 2 - SHEET.ground) * SIZE, 0);
+    haltFront.add(figure.mesh);
     return { ...figure, mirror };
   });
-  const leavingAtDawn = createCoaches(carriageDawn, [0.9, 0.72, 0.6], 1);
-  const morningFront = new THREE.Scene();
-  const morningBack = [...morning.children];
-  const front = put(WIDTH, HEIGHT, WIDTH / 2, HEIGHT / 2, { map: dawnFront }, 2.5);
-
-  const haze = [[1300, 735], [1830, 745]].flatMap(([x, y], source) =>
-    Array.from({ length: 4 }, (_, i) => ({ ...put(150, 150, x, y, { map: mist, opacity: 0 }, 2.2), x, y, phase: i / 4 + source * 0.2 }))
-  );
-
-  // the student steps off in front of the train
-  morningFront.add(...morning.children.filter(child => !morningBack.includes(child)), ...arriving.map(figure => figure.mesh));
 
   const pointer = new THREE.Vector2();
   const eased = new THREE.Vector2();
@@ -292,7 +283,6 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
   let screen = { width: 0, height: 0 };
   let travelled = 0;
   let stationAlong = NaN;
-  let dawnAlong = NaN;
   let sunrise = 10;
   let elapsed = 0;
   let previous = 0;
@@ -302,9 +292,10 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     const most = TOP_SPEED * elapsed;
     return at + THREE.MathUtils.clamp((to - at) * (1 - Math.exp(-elapsed / 0.3)), -most, most);
   };
-  const night = new THREE.Color().setRGB(0.2, 0.26, 0.45);
-  const blush = new THREE.Color().setRGB(0.9, 0.68, 0.66);
-  const day = new THREE.Color().setRGB(1, 1, 1);
+  const night = new THREE.Color().setRGB(1, 1, 1);
+  const morningLight = new THREE.Color().setRGB(1.45, 1.15, 0.92);
+  const figureNight = new THREE.Color(0xc9cce0);
+  const figureMorning = new THREE.Color(0xf2ddd0);
   const light = new THREE.Color();
   const { lerp, smoothstep: step, clamp } = THREE.MathUtils;
 
@@ -321,8 +312,8 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
   };
 
   /** The painted background, the 3D train, then whatever stands in front of it */
-  const layers = (back: THREE.Scene, train: ReturnType<typeof createCoaches>, fore: THREE.Scene, along: number, tint: THREE.Color, opacity: number, over = false) => {
-    if (!over) renderer.clear();
+  const layers = (back: THREE.Scene, train: ReturnType<typeof createCoaches>, fore: THREE.Scene, along: number, tint: THREE.Color, opacity: number) => {
+    renderer.clear();
     renderer.render(back, camera);
     train.render(renderer, camera, along, tint, opacity);
     renderer.clearDepth();
@@ -383,10 +374,56 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     const tall = aspect < 1;
     // On a phone the board hides the track, so the view turns to watch the train go and come
     const watching = !tall ? 0 : !between ? (t < 3 ? 1 - step(t, 2.85, 3) : 0) : part < 0.5 ? step(part, 0, 0.1) : 1 - step(part, 0.87, 1);
-    frame(tall ? lerp(FACE.x, 900, watching) : 1080, tall ? HEIGHT / 2 : 560, full * (tall ? 1 : 0.94));
-    board.show(Math.round(t) - 3, seconds);
+    // The goodbye: the board says thank you, then the student walks off as the day breaks
+    const rise = clamp((t - 10.2) / 0.75, 0, 1);
+    // Out of the doorway's light, across behind the post and bench, then away until the page ends
+    const out = clamp((t - 10.08) / 0.12, 0, 1);
+    const across = clamp((t - 10.2) / 0.28, 0, 1);
+    const going = clamp((t - 10.48) / 0.52, 0, 1);
+    /** A figure's size at a given depth on the platform */
+    const sized = (y: number) => (y - SUNRISE.horizon) / (START.y - HORIZON + 30);
+    let feetX = lerp(EXIT.x, STEP_DOWN.x, out);
+    let feetY = lerp(EXIT.y, STEP_DOWN.y, out);
+    if (across > 0) {
+      feetX = lerp(STEP_DOWN.x, PLATFORM.x, across);
+      feetY = lerp(STEP_DOWN.y, PLATFORM.y, across);
+    }
+    let scale = sized(feetY);
+    if (going > 0) {
+      const drop = lerp(PLATFORM.y - SUNRISE.horizon, 35, going);
+      feetX = VANISH.x + drop * lerp((PLATFORM.x - VANISH.x) / (PLATFORM.y - SUNRISE.horizon), 0.9, going);
+      feetY = SUNRISE.horizon + drop;
+      scale = sized(feetY);
+    }
+    // the camera closes on the door as it did going in, and draws back as the student leaves
+    const close = step(t, 10, 10.12) * (1 - step(t, 10.24, 10.5));
+    doorLight.material.opacity = 0.75 * step(t, 10.02, 10.1) * (1 - step(t, 10.18, 10.32));
+    uniforms.rise.value = rise;
+    light.lerpColors(night, morningLight, rise);
+    // on a phone the board comes first, then the view goes with the student
+    const following = tall ? step(t, 10, 10.1) : 0;
+    frame(
+      tall ? lerp(lerp(FACE.x, 900, watching), feetX + 40, following) : lerp(1080, 1640, close),
+      tall ? HEIGHT / 2 : lerp(560, 720, close),
+      full * (tall ? 1 : 0.94) * lerp(1, 0.62, close)
+    );
+    board.show(t > 10.15 ? 8 : Math.min(7, Math.round(t) - 3), seconds);
+
+    const stride = out * 0.7 + across * 4 + going * 5;
+    const frameNumber = Math.floor(stride * SHEET.frames) % SHEET.frames;
+    sheet.offset.set(
+      (frameNumber % SHEET.columns) / SHEET.columns,
+      1 - (Math.floor(frameNumber / SHEET.columns) + 1) / SHEET.rows
+    );
+    for (const { mesh, material, mirror } of leaving) {
+      mesh.position.set(feetX, Y(feetY), 0);
+      mesh.scale.set(-scale, scale * mirror, 1);
+      material.color.lerpColors(figureNight, figureMorning, rise);
+      // gone into the light only as the scroll ends
+      material.opacity = step(t, 10.08, 10.18) * (1 - step(going, 0.9, 1)) * (mirror > 0 ? 1 : 0.22 * out);
+    }
     lamps.forEach((lamp, i) => {
-      lamp.material.opacity = 0.3 + Math.sin(seconds * 2.3 + i * 4) * 0.04 + Math.sin(seconds * 13 + i) * 0.014;
+      lamp.material.opacity = (0.3 + Math.sin(seconds * 2.3 + i * 4) * 0.04 + Math.sin(seconds * 13 + i) * 0.014) * (1 - rise * 0.85);
     });
     for (const { mesh, material, x, y, phase } of fog) {
       const life = (seconds * 0.09 + phase) % 1;
@@ -396,60 +433,7 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     }
     const fade = between ? (part < 0.5 ? step(part, 0.2, 0.27) : 1 - step(part, 0.73, 0.8)) : 0;
     dusk.material.opacity = Math.max(1 - step(t, 2.5, 2.75), fade);
-    layers(halt, calling, haltFront, stationAlong, day, 1);
-  };
-
-  const renderArrival = (t: number, seconds: number) => {
-    const full = Math.min(HEIGHT, WIDTH / aspect);
-    const tall = aspect < 1;
-    // The station night dissolves into the same night on this platform, then the sun comes up
-    const fade = step(t, 10.1, 10.32);
-    const rise = THREE.MathUtils.clamp((t - 10.3) / 0.68, 0, 1);
-    dusk.material.opacity = 0;
-    board.show(7, seconds);
-    if (Number.isNaN(stationAlong)) stationAlong = 0;
-    if (rise < 0.5) light.lerpColors(night, blush, rise * 2);
-    else light.lerpColors(blush, day, rise * 2 - 1);
-    skyMaterial.uniforms.rise.value = rise;
-    skyMaterial.uniforms.opacity.value = fade;
-    const walk = step(t, 10.45, 10.95);
-    // Once the student is off, the train backs out past us, as far as you have scrolled
-    const gone = step(t, 10.55, 11);
-    dawnAlong = follow(dawnAlong, -RETURN * gone);
-    front.material.color.copy(light);
-    front.material.opacity = fade;
-    const feetX = lerp(ALIGHT.x, ONWARD.x, walk);
-    const feetY = lerp(ALIGHT.y, ONWARD.y, walk);
-    const scale = (feetY - SUNRISE.horizon) / (START.y - HORIZON + 30);
-    frame(
-      lerp(tall ? FACE.x : 1080, tall ? feetX - 40 : WIDTH / 2, rise),
-      lerp(tall ? HEIGHT / 2 : 560, HEIGHT / 2, rise),
-      full * (tall ? 1 : lerp(0.94, 0.97, rise))
-    );
-
-    // Stops on a frame with both feet down
-    const frameNumber = walk > 0.995 ? 7 : Math.floor(walk * LOOPS * SHEET.frames) % SHEET.frames;
-    sheet.offset.set(
-      (frameNumber % SHEET.columns) / SHEET.columns,
-      1 - (Math.floor(frameNumber / SHEET.columns) + 1) / SHEET.rows
-    );
-    for (const { mesh, material, mirror } of arriving) {
-      mesh.position.set(feetX, Y(feetY), 0);
-      mesh.scale.set(-scale, scale * mirror, 1);
-      material.color.copy(light);
-      material.opacity = step(t, 10.3, 10.42) * (mirror > 0 ? 1 : 0.22);
-    }
-    sun.mesh.position.y = Y(lerp(690, SUNRISE.y - 25, rise));
-    sun.mesh.scale.setScalar(lerp(0.45, 1.15, rise));
-    sun.material.opacity = fade * (rise * 0.42 + Math.sin(seconds * 0.7) * 0.03 * rise);
-    for (const { mesh, material, x, y, phase } of haze) {
-      const life = (seconds * 0.09 + phase) % 1;
-      mesh.position.set(x + life * 80, Y(y) + life * 90, 0);
-      mesh.scale.setScalar(0.4 + life);
-      material.opacity = Math.sin(life * Math.PI) * 0.14 * fade * (1 - step(gone, 0, 0.35));
-    }
-    if (fade < 1) layers(halt, calling, haltFront, stationAlong, day, 1);
-    layers(morning, leavingAtDawn, morningFront, dawnAlong, light, fade, fade < 1);
+    layers(halt, calling, haltFront, stationAlong, light, 1);
   };
 
   return {
@@ -479,7 +463,6 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       sunrise = asked < 10 ? 10 : sunrise + clamp(asked - sunrise, -0.6 * elapsed, 0.16 * elapsed);
       const t = asked < 10 ? asked : sunrise;
       travelled = t;
-      if (t >= 10.1) return renderArrival(t, seconds);
       if (t >= 2.5) return renderStation(t, seconds);
       if (t >= 1.8) return renderInside(t, seconds);
 
@@ -550,15 +533,14 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       aspect = width / height;
     },
     dispose() {
-      [scene, inside, halt, haltFront, morning, morningFront].forEach(root => root.traverse(child => {
+      [scene, inside, halt, haltFront].forEach(root => root.traverse(child => {
         if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
           child.geometry.dispose();
           (child.material as THREE.Material).dispose();
         }
       }));
-      [platform, student, compartment, sheet, station, carriageNight, stationFront, dawn, carriageDawn, dawnFront, warm, mist].forEach(texture => texture.dispose());
+      [platform, student, compartment, sheet, station, carriageNight, stationFront, warm, mist].forEach(texture => texture.dispose());
       calling.dispose();
-      leavingAtDawn.dispose();
       board.dispose();
       renderer.dispose();
     },

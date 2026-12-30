@@ -5,6 +5,7 @@ import type { TrainScene } from './trainScene';
 import '../room/room.css';
 import './train.css';
 import Diagrams from './Diagrams';
+import { TOOLKIT } from './toolkit';
 import { DETAILS } from './details';
 
 /** The stops of the train story, in order */
@@ -83,7 +84,9 @@ export function Train() {
       captions.forEach((caption, index) => {
         const offset = Math.max(-1, Math.min(1, smooth - index));
         // on a ride the words clear out before the diagram arrives
-        const shown = 1 - Math.min(1, Math.max(0, (Math.abs(offset) - 0.06) / (riding ? 0.2 : 0.36)));
+        // the tool list also clears as soon as you move on, so the student gets off in full view
+        const alighting = caption.closest('#today') !== null && offset > 0;
+        const shown = 1 - Math.min(1, Math.max(0, (Math.abs(offset) - (alighting ? 0.02 : 0.06)) / (alighting ? 0.07 : riding ? 0.2 : 0.36)));
         caption.style.setProperty('--offset', offset.toFixed(4));
         caption.style.setProperty('--shown', shown.toFixed(4));
         caption.style.pointerEvents = shown > 0.6 ? 'auto' : 'none';
@@ -188,8 +191,23 @@ export function Train() {
               >
                 <p className="room-when">{chapter.when}</p>
                 <Heading>{chapter.title}</Heading>
-                <p>{chapter.body}</p>
-                {chapter.note && <p className="room-note">{chapter.note}</p>}
+                {chapter.id === 'today' ? (
+                  <dl className="train-toolkit">
+                    {TOOLKIT.map(([group, tools]) => (
+                      <div key={group}>
+                        <dt>{group}</dt>
+                        <dd>{tools}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p>{chapter.body}</p>
+                )}
+                {chapter.id === 'today' ? (
+                  <p className="room-note">IBM RAG and Agentic AI certificate. {chapter.note}</p>
+                ) : (
+                  chapter.note && <p className="room-note">{chapter.note}</p>
+                )}
                 {still && DETAILS[chapter.id] && <p className="room-note">{DETAILS[chapter.id].points.join(' ')}</p>}
                 {chapter.links && (
                   <p className="room-links">

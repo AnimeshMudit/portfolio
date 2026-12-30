@@ -12,6 +12,7 @@ const STOPS: [string[], string][] = [
   [['CRAFTY MIND', 'STUDIO'], 'JUL 2026'],
   [['IDEAPAD', 'CONTROL'], 'DEC 2026'],
   [['TOOLKIT'], 'TODAY'],
+  [['THANK', 'YOU'], ''],
 ];
 
 const COLUMNS = 12;
@@ -65,7 +66,8 @@ export function createBoard() {
       context.clearRect(0, 0, WIDTH, HEIGHT);
       context.textAlign = 'center';
       context.textBaseline = 'middle';
-      row(centred('NOW ARRIVING'), 26, 82, '#9fb4cc', 9, 0);
+      // the last card is the goodbye
+      row(centred(stop === STOPS.length - 1 ? 'LAST STOP' : 'NOW ARRIVING'), 26, 82, '#9fb4cc', 9, 0);
       row(centred(name[0]), 168, 128, '#ffd58a', elapsed, 0);
       row(centred(name[1] ?? ''), 312, 128, '#ffd58a', elapsed, 1);
       row(centred(date), 478, 76, '#f4ece2', elapsed, 2);
