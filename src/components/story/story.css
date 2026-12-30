@@ -1,0 +1,165 @@
+.journey-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100lvh;
+  z-index: 0;
+}
+
+.journey-header {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 28px;
+}
+
+.journey-name {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.journey-header .rect-cta-outline,
+.chapter-links a {
+  background: var(--paper);
+}
+
+.journey {
+  position: relative;
+  z-index: 1;
+}
+
+.chapter {
+  display: flex;
+  align-items: flex-end;
+  min-height: 140svh;
+}
+
+/* The card holds still while its chapter passes */
+.chapter-card {
+  position: sticky;
+  bottom: 96px;
+  width: min(440px, calc(100vw - 32px));
+  margin: 0 0 96px 28px;
+  padding: 24px;
+  background: rgba(245, 245, 245, 0.93);
+  border: 1px solid var(--hairline);
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.45s var(--ease-out), transform 0.45s var(--ease-out);
+}
+
+.chapter-card.is-active,
+.chapter-card:focus-within {
+  opacity: 1;
+  transform: none;
+}
+
+.chapter-card h1,
+.chapter-card h2 {
+  margin: 8px 0;
+  font-size: clamp(30px, 4.4vw, 48px);
+  line-height: 1.05;
+}
+
+.chapter-card p {
+  color: var(--ink-secondary);
+  line-height: 1.6;
+}
+
+.chapter-card .chapter-note {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.chapter-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.chapter:last-child {
+  min-height: 100svh;
+}
+
+.journey-rail {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 28px 14px;
+}
+
+.journey-rail a {
+  flex: 1;
+  padding-top: 8px;
+  border-top: 2px solid var(--hairline-strong);
+  color: var(--ink-secondary);
+  font: 11px var(--font-mono);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.journey-rail a[aria-current] {
+  border-top-color: var(--ink);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* Reduced motion or no WebGL: the same story as an ordinary page */
+.journey-still {
+  padding: 96px 0;
+}
+
+.journey-still .chapter,
+.journey-still .chapter:last-child {
+  min-height: 0;
+}
+
+.journey-still .chapter-card {
+  position: static;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 640px) {
+  .journey-header {
+    padding: 14px 16px;
+  }
+
+  .chapter-card {
+    bottom: 56px;
+    margin: 0 0 56px 16px;
+    padding: 16px;
+  }
+
+  .chapter-card p {
+    font-size: 14px;
+  }
+
+  .journey-rail {
+    padding: 0 16px 10px;
+  }
+
+  /* Ten dates do not fit: keep the bars, name only the current one */
+  .journey-rail a {
+    color: transparent;
+  }
+
+  .journey-rail a[aria-current] {
+    color: var(--ink);
+  }
+}
+
+/* On phones, later dates sit right-aligned so the label never runs off screen */
+@media (max-width: 640px) {
+  .journey-rail a:nth-child(n + 9) {
+    display: flex;
+    justify-content: flex-end;
+  }
+}
