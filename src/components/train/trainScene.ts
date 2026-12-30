@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createBoard } from './board';
+import { createCoaches } from './coaches';
 
 /**
  * "Last Stop, 2028", opening scene: a painted platform in two layers, with live
@@ -44,25 +45,12 @@ const STATION_LAMPS = [[982, 234, 140], [1783, 236, 130], [713, 498, 62], [609, 
 const ALIGHT = { x: 1385, y: 892 };
 const ONWARD = { x: 790, y: 735 };
 const SUNRISE = { x: 590, y: 540, horizon: 560 };
-/** Where the rails of the sunrise platform meet in the distance */
-const VANISH = { x: 575, y: 600 };
-/**
- * The train is the painted nearest carriage, followed by the painted middle one repeated down the track
- * (each between two columns of the painting). Positions along the track are measured as
- * 1 / distance on screen from the vanishing point, which grows evenly with real distance.
- */
-const CARRIAGE = { top: 200, bottom: 1100 };
-const SEGMENTS = [
-  { from: 1590, to: 2000, index: 0 },
-  ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(index => ({ from: 942, to: 1590, index })),
-];
-/** Nearer than this is off the right of the picture */
-const NEAREST = 1 / 1700;
-/** How far the whole train travels to be out of sight */
-const RUN = 0.018;
-/** Seconds to pull in, and to pull out */
-const PULL_IN = 3.2;
-const PULL_OUT = 2.6;
+/** Metres the train runs: pulling out, drawing in from behind the camera, and backing out at dawn */
+const DEPART = 80;
+const ARRIVE = 172;
+const RETURN = 190;
+/** However hard you scroll, the train never goes faster than this (metres a second) */
+const TOP_SPEED = 42;
 
 // x, y, radius of every lit lamp; the last is the light from the open door
 const LAMPS = [
@@ -86,12 +74,13 @@ const soft = (inner: string) => {
 
 export async function createTrainScene(canvas: HTMLCanvasElement): Promise<TrainScene> {
   const loader = new THREE.TextureLoader();
-  const [platform, student, compartment, sheet, station, stationTrain, stationFront, dawn, dawnTrain, dawnFront] = await Promise.all(
-    ['/train/platform.webp', '/train/student.webp', '/train/compartment.webp', '/train/walk.webp', '/train/station-empty.webp', '/train/station-train.webp', '/train/station-front.webp', '/train/dawn-empty.webp', '/train/dawn-train.webp', '/train/dawn-front.webp'].map(url => loader.loadAsync(url))
+  const [platform, student, compartment, sheet, station, carriageNight, stationFront, dawn, carriageDawn, dawnFront] = await Promise.all(
+    ['/train/platform.webp', '/train/student.webp', '/train/compartment.webp', '/train/walk.webp', '/train/station-empty.webp', '/train/carriage-night.webp', '/train/station-front.webp', '/train/dawn-empty.webp', '/train/carriage-dawn.webp', '/train/dawn-front.webp'].map(url => loader.loadAsync(url))
   );
 
   const renderer = new THREE.WebGLRenderer({ canvas });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.autoClear = false; // each frame is built up in layers
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // show the painting's colours untouched
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(0, 1, 1, 0, -10, 10);
@@ -205,63 +194,6 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
   inside.add(streaks);
   const shade = add(WIDTH * 2, HEIGHT * 2, WIDTH / 2, HEIGHT / 2, { color: 0x0d0a0c }, 4);
 
-  /** A train of whole carriages, which travels down the track in true perspective */
-  const makeTrain = (into: THREE.Scene, map: THREE.Texture, order: number) => {
-    const COLUMNS = 40;
-    const ROWS = 16;
-    const span = (from: number, to: number) => 1 / (from - VANISH.x) - 1 / (to - VANISH.x);
-    const material = basic({ map, vertexColors: true });
-    // Farthest first, so nearer carriages are drawn over farther ones
-    const carriages = [...SEGMENTS].reverse().map(({ from, to, index }, i) => {
-      const geometry = new THREE.PlaneGeometry(1, 1, COLUMNS, ROWS);
-      geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 4).fill(1), 4));
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.renderOrder = order + i * 0.001;
-      mesh.frustumCulled = false;
-      into.add(mesh);
-      return { near: 1 / (to - VANISH.x), length: span(from, to), behind: index * span(from, to), mesh, geometry };
-    });
-    let placed = NaN;
-    /** `at` is 0 with the train at the platform, 1 while still far off, -1 once it has left past us */
-    const move = (at: number, opacity: number) => {
-      material.opacity = opacity;
-      const shift = Math.sign(at) * RUN * at * at;
-      if (shift === placed) return;
-      placed = shift;
-      for (const { near, length, behind, mesh, geometry } of carriages) {
-        const offset = behind + shift;
-        const closest = Math.max(near + offset, NEAREST);
-        const farthest = near + length + offset;
-        mesh.visible = farthest > closest;
-        if (!mesh.visible) continue;
-        const points = geometry.attributes.position as THREE.BufferAttribute;
-        const coords = geometry.attributes.uv as THREE.BufferAttribute;
-        const colors = geometry.attributes.color as THREE.BufferAttribute;
-        for (let row = 0, i = 0; row <= ROWS; row++) {
-          const y = lerp(CARRIAGE.top, CARRIAGE.bottom, row / ROWS);
-          for (let column = 0; column <= COLUMNS; column++, i++) {
-            // evenly across the screen, so the nearer end is as smooth as the far one
-            const u = lerp(1 / farthest, 1 / closest, column / COLUMNS);
-            const painted = 1 / (1 / u - offset);
-            points.setXY(i, VANISH.x + u, Y(VANISH.y + ((y - VANISH.y) * u) / painted));
-            coords.setXY(i, (VANISH.x + painted) / WIDTH, 1 - y / HEIGHT);
-            // the far end is lost in the mist
-            colors.setW(i, step(u, 45, 150));
-          }
-        }
-        points.needsUpdate = coords.needsUpdate = colors.needsUpdate = true;
-      }
-    };
-    return { material, move };
-  };
-
-  /** Where each train is: 1 far off, 0 standing, -1 gone. They move by themselves, never half-way. */
-  const service = { station: 1, dawn: 0 };
-  let elapsed = 0;
-  let previous = 0;
-  const drive = (at: number, to: number) =>
-    to > at ? Math.min(to, at + elapsed / PULL_IN) : Math.max(to, at - elapsed / (to < 0 ? PULL_OUT : PULL_IN));
-
   // ---- the station where each project arrives ----
   const halt = new THREE.Scene();
   const board = createBoard();
@@ -274,7 +206,10 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     return { mesh, material };
   };
   place(WIDTH, HEIGHT, WIDTH / 2, HEIGHT / 2, { map: station }, 0);
-  const calling = makeTrain(halt, stationTrain, 0.5);
+  // the train runs between the platform painting and everything that stands in front of it
+  const calling = createCoaches(carriageNight, [0.36, 0.43, 0.54], 5);
+  const haltFront = new THREE.Scene();
+  const haltBack = halt.children[0];
   place(WIDTH, HEIGHT, WIDTH / 2, HEIGHT / 2, { map: stationFront }, 0.8);
   place(FACE.width, FACE.height, FACE.x, FACE.y, { map: board.texture }, 1);
   const lamps = STATION_LAMPS.map(([x, y, r]) =>
@@ -284,6 +219,7 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     Array.from({ length: 4 }, (_, i) => ({ ...place(150, 150, x, y, { map: mist, opacity: 0 }, 3), x, y, phase: i / 4 + source * 0.2 }))
   );
   const dusk = place(WIDTH * 2, HEIGHT * 2, WIDTH / 2, HEIGHT / 2, { color: 0x0d0a0c }, 4);
+  haltFront.add(...halt.children.filter(child => child !== haltBack));
 
   // ---- journey's end: sunrise ----
   const morning = new THREE.Scene();
@@ -295,29 +231,78 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     morning.add(mesh);
     return { mesh, material };
   };
-  put(WIDTH, HEIGHT, WIDTH / 2, HEIGHT / 2, { map: dawn }, 0);
+  /** The sunrise painting, relit: it starts as night and the light spreads out from the horizon */
+  const skyMaterial = new THREE.ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      map: { value: dawn },
+      rise: { value: 0 },
+      opacity: { value: 0 },
+      sun: { value: new THREE.Vector2(SUNRISE.x / WIDTH, 1 - SUNRISE.y / HEIGHT) },
+    },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform float rise;
+      uniform float opacity;
+      uniform vec2 sun;
+      varying vec2 vUv;
+      void main() {
+        vec3 day = texture2D(map, vUv).rgb;
+        vec3 night = vec3(0.11, 0.16, 0.31) * (0.3 + dot(day, vec3(0.3, 0.59, 0.11)) * 1.1);
+        float reach = length((vUv - sun) * vec2(1.78, 2.2));
+        float lit = clamp(rise * 2.6 - reach * 0.55, 0.0, 1.0);
+        vec3 blush = day * vec3(0.92, 0.62, 0.64);
+        vec3 colour = lit < 0.6 ? mix(night, blush, lit / 0.6) : mix(blush, day, (lit - 0.6) / 0.4);
+        // the last stars, in the upper sky
+        vec2 cell = floor(vUv * vec2(150.0, 85.0));
+        float chance = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float dot_ = 1.0 - smoothstep(0.04, 0.16, length(fract(vUv * vec2(150.0, 85.0)) - 0.5));
+        colour += step(0.985, chance) * dot_ * smoothstep(0.66, 0.85, vUv.y) * (1.0 - smoothstep(0.0, 0.45, rise)) * 0.7;
+        gl_FragColor = vec4(colour, opacity);
+      }`,
+  });
+  const skyMesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, HEIGHT), skyMaterial);
+  skyMesh.position.set(WIDTH / 2, HEIGHT / 2, 0);
+  morning.add(skyMesh);
   const sun = put(760, 760, SUNRISE.x, SUNRISE.y, { map: warm, blending: THREE.AdditiveBlending, opacity: 0 }, 1);
-  const sky = morning.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   // The walking frames, mirrored so the student heads towards the light
   const arriving = [1, -0.8].map(mirror => {
     const figure = put(SHEET.width * SIZE, SHEET.height * SIZE, 0, 0, { map: sheet, color: 0xf2ddd0, side: THREE.DoubleSide }, 3);
     figure.mesh.geometry.translate(0, (SHEET.height / 2 - SHEET.ground) * SIZE, 0);
     return { ...figure, mirror };
   });
-  // The train is its own layer, so it can pull out along the rails; the post and canopy stay in front
-  const train = makeTrain(morning, dawnTrain, 2);
+  const leavingAtDawn = createCoaches(carriageDawn, [0.9, 0.72, 0.6], 1);
+  const morningFront = new THREE.Scene();
+  const morningBack = [...morning.children];
   const front = put(WIDTH, HEIGHT, WIDTH / 2, HEIGHT / 2, { map: dawnFront }, 2.5);
 
   const haze = [[1300, 735], [1830, 745]].flatMap(([x, y], source) =>
     Array.from({ length: 4 }, (_, i) => ({ ...put(150, 150, x, y, { map: mist, opacity: 0 }, 2.2), x, y, phase: i / 4 + source * 0.2 }))
   );
 
+  // the student steps off in front of the train
+  morningFront.add(...morning.children.filter(child => !morningBack.includes(child)), ...arriving.map(figure => figure.mesh));
+
   const pointer = new THREE.Vector2();
   const eased = new THREE.Vector2();
   let aspect = 16 / 9;
   let screen = { width: 0, height: 0 };
   let travelled = 0;
-  const night = new THREE.Color().setRGB(0.24, 0.3, 0.5);
+  let stationAlong = NaN;
+  let dawnAlong = NaN;
+  let sunrise = 10;
+  let elapsed = 0;
+  let previous = 0;
+  /** Follows where the scroll says the train should be, smoothly and no faster than a train */
+  const follow = (at: number, to: number) => {
+    if (Number.isNaN(at)) return to;
+    const most = TOP_SPEED * elapsed;
+    return at + THREE.MathUtils.clamp((to - at) * (1 - Math.exp(-elapsed / 0.3)), -most, most);
+  };
+  const night = new THREE.Color().setRGB(0.2, 0.26, 0.45);
   const blush = new THREE.Color().setRGB(0.9, 0.68, 0.66);
   const day = new THREE.Color().setRGB(1, 1, 1);
   const light = new THREE.Color();
@@ -333,6 +318,15 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     camera.top = Y(y) + view / 2;
     camera.bottom = Y(y) - view / 2;
     camera.updateProjectionMatrix();
+  };
+
+  /** The painted background, the 3D train, then whatever stands in front of it */
+  const layers = (back: THREE.Scene, train: ReturnType<typeof createCoaches>, fore: THREE.Scene, along: number, tint: THREE.Color, opacity: number, over = false) => {
+    if (!over) renderer.clear();
+    renderer.render(back, camera);
+    train.render(renderer, camera, along, tint, opacity);
+    renderer.clearDepth();
+    renderer.render(fore, camera);
   };
 
   /** `ride` is set between two stops: how dark the fade is, and how far along the journey */
@@ -361,6 +355,7 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     }
     streakGeometry.attributes.position.needsUpdate = true;
     shade.material.opacity = ride ? ride.shade : Math.max(1 - settle, step(t, 2.3, 2.5));
+    renderer.clear();
     renderer.render(inside, camera);
   };
 
@@ -368,19 +363,27 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     // Between two stops the train pulls out, the ride is seen from inside, then it draws into the next platform
     const between = t > 3 && t < 10;
     const part = between ? t - Math.floor(t) : 0;
-    if (between && part > 0.34 && part < 0.66) {
-      // off stage: line the train up for the side it will next be seen from
-      service.station = part < 0.5 ? -1 : 1;
-      const shade = Math.max(1 - step(part, 0.34, 0.42), step(part, 0.58, 0.66));
+    if (between && part > 0.27 && part < 0.73) {
+      // the cabin stays dim behind the project's diagram
+      const shade = Math.max(0.5, 1 - step(part, 0.27, 0.32), step(part, 0.68, 0.73));
+      // out of sight: wait on the side the train will next be seen from
+      stationAlong = part < 0.5 ? DEPART : -ARRIVE;
       return renderInside(2, seconds, { shade, distance: t * 3 });
     }
-    // The train leaves as you move on, and pulls in at the next stop
-    const leaving = between && part > 0.1 && part < 0.5;
-    service.station = drive(service.station, leaving ? -1 : 0);
-    calling.move(service.station, 1);
+    // Every metre of the train's run is tied to the scroll: away from this stop, then into the next
+    const pulling = step(part, 0.03, 0.27);
+    const drawing = THREE.MathUtils.clamp((part - 0.72) / 0.26, 0, 1);
+    const target = !between
+      ? t < 3 ? -ARRIVE * (1 - step(t, 2.55, 3)) : 0
+      : part < 0.5
+        ? DEPART * pulling * pulling
+        : -ARRIVE * (1 - drawing) ** 2; // brakes as it comes in
+    stationAlong = follow(stationAlong, target);
     const full = Math.min(HEIGHT, WIDTH / aspect);
     const tall = aspect < 1;
-    frame(tall ? FACE.x : 1080, tall ? HEIGHT / 2 : 560, full * (tall ? 1 : 0.94));
+    // On a phone the board hides the track, so the view turns to watch the train go and come
+    const watching = !tall ? 0 : !between ? (t < 3 ? 1 - step(t, 2.85, 3) : 0) : part < 0.5 ? step(part, 0, 0.1) : 1 - step(part, 0.87, 1);
+    frame(tall ? lerp(FACE.x, 900, watching) : 1080, tall ? HEIGHT / 2 : 560, full * (tall ? 1 : 0.94));
     board.show(Math.round(t) - 3, seconds);
     lamps.forEach((lamp, i) => {
       lamp.material.opacity = 0.3 + Math.sin(seconds * 2.3 + i * 4) * 0.04 + Math.sin(seconds * 13 + i) * 0.014;
@@ -391,27 +394,28 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       mesh.scale.setScalar(0.4 + life);
       material.opacity = Math.sin(life * Math.PI) * 0.14;
     }
-    const fade = between ? (part < 0.5 ? step(part, 0.2, 0.34) : 1 - step(part, 0.66, 0.8)) : 0;
+    const fade = between ? (part < 0.5 ? step(part, 0.2, 0.27) : 1 - step(part, 0.73, 0.8)) : 0;
     dusk.material.opacity = Math.max(1 - step(t, 2.5, 2.75), fade);
-    renderer.render(halt, camera);
+    layers(halt, calling, haltFront, stationAlong, day, 1);
   };
 
   const renderArrival = (t: number, seconds: number) => {
     const full = Math.min(HEIGHT, WIDTH / aspect);
     const tall = aspect < 1;
-    // The station night dissolves into the same sky, then the sun comes up as you scroll
-    const fade = step(t, 10.3, 10.45);
-    const rise = THREE.MathUtils.clamp((t - 10.45) / 0.53, 0, 1);
+    // The station night dissolves into the same night on this platform, then the sun comes up
+    const fade = step(t, 10.1, 10.32);
+    const rise = THREE.MathUtils.clamp((t - 10.3) / 0.68, 0, 1);
+    dusk.material.opacity = 0;
+    board.show(7, seconds);
+    if (Number.isNaN(stationAlong)) stationAlong = 0;
     if (rise < 0.5) light.lerpColors(night, blush, rise * 2);
     else light.lerpColors(blush, day, rise * 2 - 1);
-    sky.material.color.copy(light);
-    sky.material.opacity = fade;
-    const walk = step(t, 10.55, 11);
-    // Once the student is off, the train pulls out
-    service.dawn = drive(service.dawn, t > 10.72 ? -1 : 0);
-    const gone = -service.dawn;
-    train.material.color.copy(light);
-    train.move(service.dawn, fade);
+    skyMaterial.uniforms.rise.value = rise;
+    skyMaterial.uniforms.opacity.value = fade;
+    const walk = step(t, 10.45, 10.95);
+    // Once the student is off, the train backs out past us, as far as you have scrolled
+    const gone = step(t, 10.55, 11);
+    dawnAlong = follow(dawnAlong, -RETURN * gone);
     front.material.color.copy(light);
     front.material.opacity = fade;
     const feetX = lerp(ALIGHT.x, ONWARD.x, walk);
@@ -433,7 +437,7 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       mesh.position.set(feetX, Y(feetY), 0);
       mesh.scale.set(-scale, scale * mirror, 1);
       material.color.copy(light);
-      material.opacity = step(t, 10.45, 10.55) * (mirror > 0 ? 1 : 0.22);
+      material.opacity = step(t, 10.3, 10.42) * (mirror > 0 ? 1 : 0.22);
     }
     sun.mesh.position.y = Y(lerp(690, SUNRISE.y - 25, rise));
     sun.mesh.scale.setScalar(lerp(0.45, 1.15, rise));
@@ -444,14 +448,8 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       mesh.scale.setScalar(0.4 + life);
       material.opacity = Math.sin(life * Math.PI) * 0.14 * fade * (1 - step(gone, 0, 0.35));
     }
-    if (fade < 1) {
-      renderer.render(halt, camera);
-      renderer.autoClear = false;
-      renderer.render(morning, camera);
-      renderer.autoClear = true;
-    } else {
-      renderer.render(morning, camera);
-    }
+    if (fade < 1) layers(halt, calling, haltFront, stationAlong, day, 1);
+    layers(morning, leavingAtDawn, morningFront, dawnAlong, light, fade, fade < 1);
   };
 
   return {
@@ -461,7 +459,7 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
     boardBox() {
       const part = travelled % 1;
       const moving = travelled > 3 && travelled < 10 && part > 0.2 && part < 0.8;
-      if (travelled < 2.75 || travelled > 10.3 || moving) return null;
+      if (travelled < 2.75 || travelled > 10.1 || moving) return null;
       const across = camera.right - camera.left;
       const down = camera.top - camera.bottom;
       return {
@@ -472,15 +470,16 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       };
     },
     render(travel) {
-      const t = clamp(travel, 0, 11);
+      const asked = clamp(travel, 0, 11);
       const seconds = performance.now() / 1000;
       eased.lerp(pointer, 0.05);
-      travelled = t;
       elapsed = Math.min(0.1, Math.max(0, seconds - previous));
       previous = seconds;
-      if (t < 2.5) service.station = 1;
-      if (t < 10.3) service.dawn = 0;
-      if (t >= 10.3) return renderArrival(t, seconds);
+      // However hard you scroll, the sun takes its time: the last chapter plays at its own top speed
+      sunrise = asked < 10 ? 10 : sunrise + clamp(asked - sunrise, -0.6 * elapsed, 0.16 * elapsed);
+      const t = asked < 10 ? asked : sunrise;
+      travelled = t;
+      if (t >= 10.1) return renderArrival(t, seconds);
       if (t >= 2.5) return renderStation(t, seconds);
       if (t >= 1.8) return renderInside(t, seconds);
 
@@ -542,6 +541,7 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       rainGeometry.attributes.position.needsUpdate = true;
       veilMaterial.opacity = step(t, 1.55, 1.8);
 
+      renderer.clear();
       renderer.render(scene, camera);
     },
     resize(width, height) {
@@ -550,13 +550,15 @@ export async function createTrainScene(canvas: HTMLCanvasElement): Promise<Train
       aspect = width / height;
     },
     dispose() {
-      [scene, inside, halt, morning].forEach(root => root.traverse(child => {
+      [scene, inside, halt, haltFront, morning, morningFront].forEach(root => root.traverse(child => {
         if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
           child.geometry.dispose();
           (child.material as THREE.Material).dispose();
         }
       }));
-      [platform, student, compartment, sheet, station, stationTrain, stationFront, dawn, dawnTrain, dawnFront, warm, mist].forEach(texture => texture.dispose());
+      [platform, student, compartment, sheet, station, carriageNight, stationFront, dawn, carriageDawn, dawnFront, warm, mist].forEach(texture => texture.dispose());
+      calling.dispose();
+      leavingAtDawn.dispose();
       board.dispose();
       renderer.dispose();
     },
