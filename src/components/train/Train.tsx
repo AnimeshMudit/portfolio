@@ -4,6 +4,7 @@ import { CHAPTERS as ALL } from '../story/journey';
 import type { TrainScene } from './trainScene';
 import '../room/room.css';
 import './train.css';
+import Diagrams from './Diagrams';
 import { DETAILS } from './details';
 
 /** The stops of the train story, in order */
@@ -48,6 +49,8 @@ export function Train() {
     const main = mainRef.current;
     if (!main) return;
     const sections = Array.from(main.querySelectorAll<HTMLElement>('.room-scene'));
+    const diagrams = Array.from(main.parentElement!.querySelectorAll<HTMLElement>('.train-arch'));
+    const captions = Array.from(main.querySelectorAll<HTMLElement>('.room-caption'));
     const onScroll = () => setCurrent(Math.round(position(sections)));
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -65,6 +68,26 @@ export function Train() {
       last = now;
       smooth += (position(sections) - smooth) * blend;
       scene?.render(smooth);
+      // The words travel with the story: out as you leave a stop, in as you reach the next
+      // rides run from one project stop to the next
+      const leg = Math.floor(smooth);
+      const part = smooth - leg;
+      const riding = leg >= 3 && leg <= 9;
+      const ramp = (from: number, to: number) => Math.min(1, Math.max(0, (part - from) / (to - from)));
+      diagrams.forEach((diagram, index) => {
+        const open = leg - 3 === index ? ramp(0.25, 0.31) * (1 - ramp(0.69, 0.75)) : 0;
+        diagram.style.setProperty('--open', open.toFixed(3));
+        diagram.style.setProperty('--drawn-to', ramp(0.29, 0.6).toFixed(3));
+        diagram.style.visibility = open > 0 ? 'visible' : 'hidden';
+      });
+      captions.forEach((caption, index) => {
+        const offset = Math.max(-1, Math.min(1, smooth - index));
+        // on a ride the words clear out before the diagram arrives
+        const shown = 1 - Math.min(1, Math.max(0, (Math.abs(offset) - 0.06) / (riding ? 0.2 : 0.36)));
+        caption.style.setProperty('--offset', offset.toFixed(4));
+        caption.style.setProperty('--shown', shown.toFixed(4));
+        caption.style.pointerEvents = shown > 0.6 ? 'auto' : 'none';
+      });
       const spot = boardRef.current;
       if (spot) {
         const box = scene?.boardBox();
@@ -151,12 +174,18 @@ export function Train() {
         </div>
       )}
 
+      {!still && <Diagrams />}
+
       <main ref={mainRef} id="main-content">
         {CHAPTERS.map((chapter, index) => {
           const Heading = index === 0 ? 'h1' : 'h2';
           return (
             <section key={chapter.id} id={chapter.id} className="room-scene">
-              <div className={still || current === index ? 'room-caption is-active' : 'room-caption'}>
+              <div
+                className={still || current === index ? 'room-caption is-active' : 'room-caption'}
+                // tabbing to a link brings its stop with it
+                onFocus={event => current !== index && event.currentTarget.parentElement?.scrollIntoView()}
+              >
                 <p className="room-when">{chapter.when}</p>
                 <Heading>{chapter.title}</Heading>
                 <p>{chapter.body}</p>
