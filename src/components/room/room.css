@@ -1,0 +1,136 @@
+.room {
+  min-height: 100svh;
+  background: #14111c;
+  color: #f4ece2;
+}
+
+.room-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100lvh;
+}
+
+.room-header {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  padding: 22px 32px;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.room a {
+  color: inherit;
+  text-underline-offset: 5px;
+}
+
+.room-name {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.room-loading {
+  position: fixed;
+  inset: 45% 0 auto;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.room-scene {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  min-height: 160svh;
+}
+
+.room-scene:last-child {
+  min-height: 100svh;
+}
+
+/* Film-style captions: no boxes, only a soft shadow behind the words */
+.room-caption {
+  position: sticky;
+  bottom: 7vh;
+  max-width: 460px;
+  margin: 0 0 7vh 5vw;
+  text-shadow: 0 1px 14px rgba(10, 8, 16, 0.95), 0 0 3px rgba(10, 8, 16, 0.9);
+  isolation: isolate;
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.6s var(--ease-out), transform 0.6s var(--ease-out);
+}
+
+.room-caption::before {
+  content: '';
+  position: absolute;
+  inset: -60px -90px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(14, 11, 22, 0.8), rgba(14, 11, 22, 0));
+}
+
+.room-caption.is-active,
+.room-caption:focus-within {
+  opacity: 1;
+  transform: none;
+}
+
+.room-caption h1,
+.room-caption h2 {
+  margin: 6px 0 10px;
+  font-size: clamp(32px, 4.2vw, 54px);
+  line-height: 1.05;
+}
+
+.room-caption p {
+  line-height: 1.65;
+}
+
+.room .room-when {
+  color: #ffb8a8;
+  font-size: 13px;
+}
+
+.room .room-note {
+  margin-top: 6px;
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.room-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  margin-top: 14px;
+}
+
+.room-still main {
+  padding: 96px 0 48px;
+}
+
+.room-still .room-scene {
+  min-height: 0;
+}
+
+.room-still .room-caption {
+  position: static;
+  margin-bottom: 48px;
+}
+
+@media (max-width: 640px) {
+  .room-header {
+    padding: 16px 20px;
+  }
+
+  .room-caption {
+    bottom: 3vh;
+    margin: 0 20px 3vh;
+  }
+
+  .room-caption p {
+    font-size: 14px;
+  }
+}
